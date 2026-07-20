@@ -32,11 +32,11 @@ data "aws_iam_policy_document" "github_assume_role" {
     }
 
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
 
       values = [
-        "repo:michellebusiness/pacman-eks-cicd:*"
+        "repo:michellebusiness@267864506/pacman-eks-cicd@1306547945:ref:refs/heads/main"
       ]
     }
   }
