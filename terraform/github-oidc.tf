@@ -36,7 +36,7 @@ data "aws_iam_policy_document" "github_assume_role" {
       variable = "token.actions.githubusercontent.com:sub"
 
       values = [
-        "repo:michellebusiness@267864506/pacman-eks-cicd@1306547945:ref:refs/heads/main"
+        "repo:michellebusiness/pacman-eks-cicd:ref:refs/heads/main"
       ]
     }
   }
