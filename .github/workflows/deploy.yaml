@@ -1,0 +1,86 @@
+name: Build and Deploy Pac-Man to EKS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: pacman-production
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: eu-central-1
+  ECR_REPOSITORY: pacman
+  EKS_CLUSTER_NAME: pacman-eks-auto
+  K8S_NAMESPACE: pacman
+
+jobs:
+  build-and-deploy:
+    name: Build, Push and Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Configure temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::771650096212:role/pacman-github-actions
+          role-session-name: pacman-github-actions
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          IMAGE_URI="$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+
+          docker build --tag "$IMAGE_URI" .
+          docker push "$IMAGE_URI"
+
+          echo "image_uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
+
+      - name: Configure kubectl
+        run: |
+          aws eks update-kubeconfig \
+            --region "$AWS_REGION" \
+            --name "$EKS_CLUSTER_NAME"
+
+      - name: Apply Kubernetes manifests
+        run: |
+          kubectl apply -f k8s/namespace.yaml
+          kubectl apply -f k8s/storage-class.yaml
+          kubectl apply -f k8s/mongo-service.yaml
+          kubectl apply -f k8s/mongo-statefulset.yaml
+          kubectl apply -f k8s/pacman-deployment.yaml
+          kubectl apply -f k8s/pacman-service.yaml
+
+      - name: Deploy new image
+        env:
+          IMAGE_URI: ${{ steps.build-image.outputs.image_uri }}
+        run: |
+          kubectl set image deployment/pacman \
+            pacman="$IMAGE_URI" \
+            --namespace "$K8S_NAMESPACE"
+
+          kubectl rollout status deployment/pacman \
+            --namespace "$K8S_NAMESPACE" \
+            --timeout=10m
+
+      - name: Show deployment status
+        run: |
+          kubectl get pods,services,pvc --namespace "$K8S_NAMESPACE"
